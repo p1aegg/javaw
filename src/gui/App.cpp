@@ -170,7 +170,7 @@ void JavaApp::DrawTitleBar() {
     const ImVec2 wp = ImGui::GetWindowPos();
 
     ImGui::SetCursorPos(ImVec2(10.0f, 7.0f));
-    ImGui::TextColored(ImVec4(0.45f, 0.44f, 0.54f, 1.0f), "v1.6");
+    ImGui::TextColored(ImVec4(0.45f, 0.44f, 0.54f, 1.0f), "v1.9");
 
     ImGui::SetWindowFontScale(1.06f);
     const char*  title = "P1AE javaw";

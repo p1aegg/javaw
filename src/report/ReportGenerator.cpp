@@ -90,6 +90,8 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
     struct UniqueDetection {
         scanner::Severity severity;
         std::string message;
+        std::string details;
+        std::string location;
         int totalHits = 0;
         std::string timestamp;
         uintptr_t address = 0;
@@ -105,6 +107,8 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
             UniqueDetection ud;
             ud.severity = d.severity;
             ud.message = d.message;
+            ud.details = d.details;
+            ud.location = d.location;
             ud.totalHits = d.hits;
             ud.timestamp = d.timestamp;
             ud.address = d.address;
@@ -113,6 +117,9 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
             uniqueDetections[key] = ud;
         } else {
             uniqueDetections[key].totalHits += d.hits;
+            if (uniqueDetections[key].location.empty() && !d.location.empty()) {
+                uniqueDetections[key].location = d.location;
+            }
             for (const auto& addr : d.hitAddresses) {
                 if (std::find(uniqueDetections[key].hitAddresses.begin(),
                               uniqueDetections[key].hitAddresses.end(), addr) ==
@@ -140,11 +147,11 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
     int detectionId = 1;
     for (const auto& d : sortedDetections) {
         std::string categoryClass;
-        if (d.severity == scanner::Severity::Detect)      categoryClass = "cat-detect";
-        else if (IsBypassDetection(d.message))             categoryClass = "cat-bypass";
-        else if (IsSystemIntegrityDetection(d.message))    categoryClass = "cat-system";
+        if (d.severity == scanner::Severity::Detect)  categoryClass = "cat-detect";
+        else if (IsBypassDetection(d.message))        categoryClass = "cat-bypass";
+        else if (IsSystemIntegrityDetection(d.message)) categoryClass = "cat-system";
         else if (d.severity == scanner::Severity::Warning) categoryClass = "cat-warning";
-        else                                               categoryClass = "cat-suspicious";
+        else                                          categoryClass = "cat-suspicious";
 
         std::ostringstream row;
         row << "<div class='log-row " << SeverityClass(d.severity) << " " << categoryClass << "'"
@@ -155,11 +162,16 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
             << " data-msg='" << EscapeHtml(d.message) << "'"
             << " data-addr='" << ToHex(d.address) << "'"
             << " data-base='" << ToHex(d.baseAddress) << "'"
-            << " data-all-addrs='" << EscapeHtml(JoinAddresses(d.hitAddresses)) << "'>"
+            << " data-all-addrs='" << EscapeHtml(JoinAddresses(d.hitAddresses)) << "'"
+            << " data-details='" << EscapeHtml(d.details) << "'"
+            << " data-loc='" << EscapeHtml(d.location) << "'>"
             << "<span class='time'>[" << EscapeHtml(d.timestamp) << "]</span>"
             << "<span class='dot'></span>"
-            << "<span class='msg'>" << EscapeHtml(d.message) << " (" << d.totalHits << " times)</span>"
-            << "</div>\n";
+            << "<span class='msg'>" << EscapeHtml(d.message) << " (" << d.totalHits << " times)</span>";
+        if (!d.location.empty()) {
+            row << "<span class='loc-hint'>" << EscapeHtml(d.location) << "</span>";
+        }
+        row << "</div>\n";
 
         if (d.severity == scanner::Severity::Detect) detectsRows << row.str();
         else if (IsBypassDetection(d.message)) bypassRows << row.str();
@@ -167,12 +179,6 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
         else if (IsSystemIntegrityDetection(d.message)) systemIntegrityRows << row.str();
         else suspiciousRows << row.str();
 
-        std::string low = d.message;
-        for (auto& ch : low) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
-        if (low.find("doomsday") != std::string::npos) {
-            highlights << "<div class='critical'><div class='critical-title'>Doomsday Found</div><div class='critical-body'>"
-                       << EscapeHtml(d.message) << "</div></div>\n";
-        }
         ++detectionId;
     }
 
@@ -189,14 +195,22 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
     }
     int warningCountExcludingBypass = std::max<int>(0, static_cast<int>(summary.warningCount) - bypassCount);
 
+    std::string phaseTimingStr;
+    for (const auto& pt : summary.phaseTimings) {
+        if (!phaseTimingStr.empty()) phaseTimingStr += " &nbsp;|&nbsp; ";
+        char buf[64];
+        sprintf_s(buf, "%.1fs", pt.seconds);
+        phaseTimingStr += EscapeHtml(pt.name) + " " + buf;
+    }
+
     const std::string html =
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'/>"
-        "<title>P1AE javaw - Detection Results</title>"
+        "<title>P1AE Javaw - Detection Results</title>"
         "<style>"
         ":root{--bg0:#000000;--bg1:#0a0a0a;--glass:rgba(10,10,10,.88);--glass2:rgba(6,6,6,.82);"
         "--border:rgba(255,255,255,.25);--border2:rgba(255,255,255,.08);"
         "--text:#ebeaf8;--muted:#8888a0;--accent:#d0d0e0;--accent2:#e8e8f0;"
-        "--red:#e05555;--yellow:#c8b040;--blue:#5588d8;--green:#40c070;}"
+        "--red:#e05555;--yellow:#c8b040;--blue:#5588d8;--green:#40c070;--orange:#e07a30;}"
         "html,body{height:100%;margin:0;}"
         "body{color:var(--text);font-family:Segoe UI,Arial,sans-serif;overflow:hidden;background:#000000;}"
         "#bg{position:fixed;inset:0;z-index:0;}"
@@ -250,6 +264,7 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
         ".log-row.cat-system .dot{background:var(--green);box-shadow:0 0 18px rgba(60,190,100,.4);}"
         ".log-row.cat-bypass .dot{background:#9f7bff;box-shadow:0 0 18px rgba(159,123,255,.4);}"
         ".msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;}"
+        ".loc-hint{max-width:38%;flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;color:var(--muted);font-family:Consolas,ui-monospace,Menlo,monospace;font-size:11px;opacity:.85;}"
         ".critical{margin-top:8px;padding:14px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:linear-gradient(180deg, rgba(22,22,22,.92), rgba(12,12,12,.78));box-shadow:0 0 32px rgba(255,255,255,.06), inset 0 0 0 1px rgba(255,255,255,.06);}"
         ".critical-title{font-weight:900;color:#e8e8f8;letter-spacing:.7px;margin-bottom:6px;}"
         ".critical-body{color:#c8c8d8;font-size:13px;}"
@@ -267,7 +282,7 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
         "<div class='app'>"
         "<div class='top'>"
         "<div class='top-left'>discord.gg/aRGFyn2ZHH</div>"
-        "<div class='brand-center'>P1AE javaw</div>"
+        "<div class='brand-center'>P1AE Javaw</div>"
         "<div class='top-right'></div>"
         "</div>"
         "<div class='wrap'>"
@@ -307,9 +322,11 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
         "</div>"
         "<div class='detail-box'><div class='detail-k' style='margin-bottom:5px'>Message</div><div class='detail-v' id='d_msg'>-</div></div>"
         "<div class='detail-box'><div class='detail-k' style='margin-bottom:5px'>All Hit Addresses</div><div class='detail-v' id='d_all_addrs'>-</div></div>"
+        "<div class='detail-box' id='locationBox' style='display:none'><div class='detail-k' style='margin-bottom:5px'>File Location</div><div class='detail-v' id='d_loc'>-</div></div>"
+        "<div class='detail-box' id='jvmSourceBox' style='display:none'><div class='detail-k' style='margin-bottom:5px'>Source Details</div><div class='detail-v' id='d_jvm_source'>-</div></div>"
         "</div>"
         "</main></div>"
-        "<div class='footer'></div></div>"
+        "<div class='footer'>" + phaseTimingStr + "</div></div>"
 
         "<script>"
         "(function(){"
@@ -321,7 +338,7 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
         "let activeTab='detects';"
         "function showLogsOnly(){detailPage.style.display='none';Object.keys(logsByTab).forEach(k=>{logsByTab[k].style.display=(k===activeTab)?'block':'none';});}"
         "function show(tab){activeTab=tab;tabs.forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));showLogsOnly();"
-        "title.textContent=tab==='detects'?'Detects Logs':tab==='system'?'System Integrity':tab==='bypass'?'Bypass Logs':tab==='warnings'?'Warnings Logs':'Suspicious Logs';}"
+        "title.innerHTML=tab==='detects'?'Detects Logs':tab==='system'?'System Integrity':tab==='bypass'?'Bypass Logs':tab==='warnings'?'Warnings Logs <span style=\\'font-size:10px;opacity:0.6;font-weight:400\\'></span>':'Suspicious Logs';}"
         "tabs.forEach(t=>t.addEventListener('click',()=>show(t.dataset.tab)));"
         "if(backBtn)backBtn.addEventListener('click',showLogsOnly);"
         "document.querySelectorAll('.log-row').forEach(row=>{row.addEventListener('click',()=>{"
@@ -333,6 +350,12 @@ std::string GenerateHtmlReport(const scanner::ScanSummary& summary, const std::s
         "document.getElementById('d_time').textContent=row.dataset.time||'-';"
         "document.getElementById('d_msg').textContent=row.dataset.msg||'-';"
         "document.getElementById('d_all_addrs').textContent=row.dataset.allAddrs||'-';"
+        "var loc=row.dataset.loc||'';"
+        "document.getElementById('d_loc').textContent=loc||'-';"
+        "document.getElementById('locationBox').style.display=loc?'block':'none';"
+        "var jvmSrc=row.dataset.details||'';"
+        "document.getElementById('d_jvm_source').textContent=jvmSrc||'-';"
+        "document.getElementById('jvmSourceBox').style.display=jvmSrc?'block':'none';"
         "Object.values(logsByTab).forEach(el=>{if(el)el.style.display='none';});"
         "detailPage.style.display='block';});});"
         "})();"

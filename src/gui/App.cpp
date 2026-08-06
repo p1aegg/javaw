@@ -170,7 +170,7 @@ void JavaApp::DrawTitleBar() {
     const ImVec2 wp = ImGui::GetWindowPos();
 
     ImGui::SetCursorPos(ImVec2(10.0f, 7.0f));
-    ImGui::TextColored(ImVec4(0.45f, 0.44f, 0.54f, 1.0f), "v1.9");
+    ImGui::TextColored(ImVec4(0.45f, 0.44f, 0.54f, 1.0f), "v1.10");
 
     ImGui::SetWindowFontScale(1.06f);
     const char*  title = "P1AE javaw";
@@ -400,8 +400,13 @@ void JavaApp::DrawScanningWindow(float dt) {
     }
 
     {
-        char buf[64]{};
-        sprintf_s(buf, "Scanning memory...  %d%%", static_cast<int>(progress * 100.0f));
+        const char* phaseText = "Scanning memory...";
+        scanner::ScanPhase phase = m_scanner.GetPhase();
+        if (phase == scanner::ScanPhase::ServiceCheck)
+            phaseText = "Checking system integrity...";
+        double elapsed = m_scanner.GetPhaseElapsed();
+        char buf[128]{};
+        sprintf_s(buf, "%s  %d%%  (%.1fs)", phaseText, static_cast<int>(progress * 100.0f), elapsed);
         const ImVec2 ts = ImGui::CalcTextSize(buf);
         ImGui::SetCursorPos(ImVec2((ws.x - ts.x) * 0.5f, cTL.y + 54.0f));
         ImGui::TextColored(ImVec4(0.74f, 0.73f, 0.83f, 1.0f), "%s", buf);
